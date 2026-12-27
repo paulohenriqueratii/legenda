@@ -19,14 +19,21 @@ private func words(in text: String) -> [String] {
 
 private func looksLikeCode(_ text: String) -> Bool {
     let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    return startsBlock(line) || isAssignment(line) || (hasCall(line) && isStatement(line))
+    return startsBlock(line) || isAssignment(line) || isReturn(line) || (hasCall(line) && isStatement(line))
 }
 
 /// A line that starts by assigning, such as `y = np.array(data)`, and does not go on as a sentence.
+/// The left side starts with a lowercase letter, contains "_", or is a single letter.
 private func isAssignment(_ line: String) -> Bool {
-    let leftSide = #/(?:\p{Ll}[\p{L}\d_.]*|\p{L})(?:\([^()]*\)|\[[^\[\]]*\])?\s*[-+*\/]?=(?!=)/#
+    let leftSide = #/(?:\p{Ll}[\p{L}\d_.]*|\p{L}[\p{L}\d.]*_[\p{L}\d_.]*|\p{L})(?:\([^()]*\)|\[[^\[\]]*\])?\s*[-+*\/]?=(?!=)/#
     guard let match = line.prefixMatch(of: leftSide) else { return false }
     return !hasAdjacentWords(outsideParentheses(String(line[match.range.upperBound...])))
+}
+
+/// A line that returns a value, such as `return a + b`, unlike "return to the lesson".
+private func isReturn(_ line: String) -> Bool {
+    let keyword = "return "
+    return line.hasPrefix(keyword) && !hasAdjacentWords(String(line.dropFirst(keyword.count)))
 }
 
 /// Two words with only a space between them, as in "is a".

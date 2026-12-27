@@ -1,7 +1,8 @@
 import Foundation
 
-/// A window frame measured from the top-left of the main screen, as AppKit places it: from the
-/// main screen's bottom-left. `primaryScreenHeight` is the main screen's height in points.
+/// A window frame measured from the top-left of the primary screen, as AppKit places it: from the
+/// primary screen's bottom-left. `primaryScreenHeight` is that screen's height in points. The
+/// primary screen is `NSScreen.screens[0]`, not `NSScreen.main`, which is the one with keyboard focus.
 public func appKitFrame(fromTopLeft frame: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
     CGRect(x: frame.minX, y: primaryScreenHeight - frame.maxY,
            width: frame.width, height: frame.height)

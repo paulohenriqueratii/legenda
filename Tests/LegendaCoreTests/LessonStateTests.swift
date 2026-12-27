@@ -2,8 +2,8 @@ import Foundation
 import LegendaCore
 import Testing
 
-private func para(_ text: String, y: CGFloat, lineHeight: CGFloat = 20) -> Paragraph {
-    Paragraph(text: text, box: CGRect(x: 40, y: y, width: 200, height: lineHeight),
+private func para(_ text: String, x: CGFloat = 40, y: CGFloat, lineHeight: CGFloat = 20) -> Paragraph {
+    Paragraph(text: text, box: CGRect(x: x, y: y, width: 200, height: lineHeight),
               lineHeight: lineHeight, lineCount: 1, isCentered: false)
 }
 
@@ -67,6 +67,14 @@ private func para(_ text: String, y: CGFloat, lineHeight: CGFloat = 20) -> Parag
     #expect(s.apply([para("True", y: 205), para("True", y: 105)]).isEmpty)
     #expect(s.blocks.map(\.id) == [new[1].id, new[0].id])
     #expect(s.blocks.map(\.portuguese) == ["second", "first"])
+}
+
+@Test private func repeatedTextSideBySideIsMatchedByHorizontalDistance() {
+    var s = LessonState()
+    let old = s.apply([para("True", x: 40, y: 100), para("True", x: 400, y: 100)])
+    // Listed right first.
+    #expect(s.apply([para("True", x: 390, y: 100), para("True", x: 50, y: 100)]).isEmpty)
+    #expect(s.blocks.map(\.id) == [old[1].id, old[0].id])
 }
 
 @Test private func closestPairIsMatchedFirst() {
