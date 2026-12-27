@@ -6,15 +6,17 @@ public struct Placement: Equatable, Sendable {
     public var fit: Fit
     /// Where the Portuguese goes.
     public var textBox: CGRect
-    /// The area to fill with the background color first, so that no English shows.
-    public var patch: CGRect
+    /// The areas to fill with the background color first, so that no English shows: the English box
+    /// with its ink, then `textBox`. They stay apart, because a box around both would also cover
+    /// space that was never checked.
+    public var patches: [CGRect]
     public var isCentered: Bool
 
-    public init(block: Block, fit: Fit, textBox: CGRect, patch: CGRect, isCentered: Bool) {
+    public init(block: Block, fit: Fit, textBox: CGRect, patches: [CGRect], isCentered: Bool) {
         self.block = block
         self.fit = fit
         self.textBox = textBox
-        self.patch = patch
+        self.patches = patches
         self.isCentered = isCentered
     }
 }
@@ -36,15 +38,15 @@ public func placeBlocks(
         ($0.paragraph.box.minY, $0.paragraph.box.minX) < ($1.paragraph.box.minY, $1.paragraph.box.minX)
     }
     // What each block covers: its English, until its Portuguese is placed.
-    var covered = sorted.map(\.paragraph.box)
+    var covered = sorted.map { [$0.paragraph.box] }
     var placements: [Placement] = []
     for (index, block) in sorted.enumerated() {
-        let others = covered.enumerated().filter { $0.offset != index }.map(\.element)
+        let others = covered.enumerated().filter { $0.offset != index }.flatMap(\.element)
         let placement = place(block, obstacles: otherText + others, window: window,
                               isBackground: { isBackground(block, $0) },
                               measure: { measure($0, block, $1, $2, $3) })
         if let placement {
-            covered[index] = placement.patch
+            covered[index] = placement.patches
             placements.append(placement)
         }
     }
@@ -53,7 +55,9 @@ public func placeBlocks(
 
 /// The placements that do not touch an unread tile, where the screen may already show something else.
 public func visible(_ placements: [Placement], unread: Set<Int>, grid: TileGrid) -> [Placement] {
-    placements.filter { grid.tiles(touching: $0.patch).isDisjoint(with: unread) }
+    placements.filter { placement in
+        placement.patches.allSatisfy { grid.tiles(touching: $0).isDisjoint(with: unread) }
+    }
 }
 
 private func place(
@@ -66,7 +70,7 @@ private func place(
     let paragraph = block.paragraph
     let english = paragraph.box
     guard let portuguese = block.portuguese, !portuguese.isEmpty,
-          // The patch would hide a text that lies inside the paragraph's own box.
+          // The patches would hide a text that lies inside the paragraph's own box.
           !obstacles.contains(where: { overlaps($0, english) })
     else { return nil }
 
@@ -97,15 +101,16 @@ private func place(
                          y: max(space.minY, min(y, space.maxY - size.height)),
                          width: size.width, height: size.height)
     // The reader's box can cut off the edge of the English.
-    let patch = boxWithOverhang(english, window: window, isBackground: isBackground).union(textBox)
-    return Placement(block: block, fit: fit, textBox: textBox, patch: patch, isCentered: isCentered)
+    let englishPatch = boxWithOverhang(english, window: window, isBackground: isBackground)
+    return Placement(block: block, fit: fit, textBox: textBox, patches: [englishPatch, textBox],
+                     isCentered: isCentered)
 }
 
-/// A single line is centered when its space has the same middle. `Paragraph.isCentered` is only a
-/// guess for it.
+/// A single line is centered when its space grew on both sides, which `availableBox` always does by
+/// the same amount. `Paragraph.isCentered` is only a guess for it.
 private func isCentered(_ paragraph: Paragraph, in available: CGRect) -> Bool {
     guard !startsListItem(paragraph.text) else { return false }
     return paragraph.lineCount > 1
         ? paragraph.isCentered
-        : abs(available.midX - paragraph.box.midX) <= 0.01
+        : available.minX < paragraph.box.minX
 }

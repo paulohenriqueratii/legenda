@@ -121,15 +121,11 @@ private func growth(
     return max(0, room)
 }
 
-/// The box, extended on each side over ink that reaches a little outside it. A side stays as it is
-/// when its surroundings are clear, or when the ink does not end within `maxOverhang`.
+/// The box, extended on each side to the first clear line, over ink that reaches a little outside
+/// it. A side stays as it is when no line is clear within `maxOverhang`.
 func boxWithOverhang(_ box: CGRect, window: CGRect, isBackground: (CGPoint) -> Bool) -> CGRect {
     func overhang(_ side: Side) -> CGFloat {
-        let firstClear = firstClearDistance(from: box, toward: side, window: window,
-                                            isBackground: isBackground)
-        // Clear at the first probe line means that no ink was found.
-        guard let firstClear, firstClear > probeStep else { return 0 }
-        return firstClear
+        firstClearDistance(from: box, toward: side, window: window, isBackground: isBackground) ?? 0
     }
     let left = overhang(.left)
     let top = overhang(.top)

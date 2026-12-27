@@ -26,6 +26,11 @@ private func place(_ paragraph: Paragraph, taking size: CGSize, otherText: [CGRe
                 isBackground: { isBackground($1) }, measure: { _, _, _, _, _ in size }).first
 }
 
+/// The patch over English with clear surroundings: the search ends at the first line, half a point out.
+private func overClear(_ english: CGRect) -> CGRect {
+    english.insetBy(dx: -0.5, dy: -0.5)
+}
+
 /// One line of text: it fits only where it has its whole width.
 private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
     natural <= width ? CGSize(width: natural, height: 20) : CGSize(width: width, height: 40)
@@ -84,7 +89,7 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
     let english = CGRect(x: 100, y: 100, width: 200, height: 20)
     let placed = place(para(english), taking: CGSize(width: 200, height: 18))
     #expect(placed?.textBox == CGRect(x: 100, y: 101, width: 200, height: 18))
-    #expect(placed?.patch == english)
+    #expect(placed?.patches == [overClear(english), CGRect(x: 100, y: 101, width: 200, height: 18)])
 }
 
 @Test private func patchCoversOnlyWhatIsDrawn() {
@@ -93,7 +98,10 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
         blocks([(para(CGRect(x: 100, y: 100, width: 200, height: 20)), "Continuar")]),
         otherText: [], window: window, isBackground: { _, _ in true },
         measure: { _, _, width, _, _ in oneLine(260, in: width) })
-    #expect(placed.map(\.patch) == [CGRect(x: 100, y: 100, width: 260, height: 20)])
+    #expect(placed.map(\.patches) == [[
+        overClear(CGRect(x: 100, y: 100, width: 200, height: 20)),
+        CGRect(x: 100, y: 100, width: 260, height: 20),
+    ]])
     #expect(placed.map(\.isCentered) == [false])
 }
 
@@ -101,7 +109,7 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
     let box = CGRect(x: 100, y: 100, width: 200, height: 50)
     let left = place(para(box, lines: 2), taking: CGSize(width: 160, height: 75))
     #expect(left?.textBox == CGRect(x: 100, y: 100, width: 160, height: 75))
-    #expect(left?.patch == CGRect(x: 100, y: 100, width: 200, height: 75))
+    #expect(left?.patches == [overClear(box), CGRect(x: 100, y: 100, width: 160, height: 75)])
     #expect(left?.isCentered == false)
 
     let centered = place(para(box, lines: 2, centered: true), taking: CGSize(width: 160, height: 40))
@@ -119,7 +127,16 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
 
     let narrow = place(para(box), taking: CGSize(width: 100, height: 20))
     #expect(narrow?.textBox == CGRect(x: 450, y: 100, width: 100, height: 20))
-    #expect(narrow?.patch == box)
+    #expect(narrow?.patches.first == overClear(box))
+}
+
+@Test private func labelWithoutRoomStartsAtItsLeftEdge() {
+    // 10 points of room on the left, and an answer 3 points to the right.
+    let label = CGRect(x: 10, y: 100, width: 200, height: 20)
+    let placed = place(para(label), taking: CGSize(width: 120, height: 20),
+                       otherText: [CGRect(x: 213, y: 100, width: 60, height: 20)])
+    #expect(placed?.textBox == CGRect(x: 10, y: 100, width: 120, height: 20))
+    #expect(placed?.isCentered == false)
 }
 
 @Test private func listItemIsNeverCentered() {
@@ -143,7 +160,8 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
     // The reader's box reaches 4 points outside the window on the left.
     let placed = place(para(CGRect(x: -4, y: 100, width: 204, height: 20)), taking: CGSize(width: 190, height: 20))
     #expect(placed?.textBox == CGRect(x: 0, y: 100, width: 190, height: 20))
-    #expect(placed?.patch == CGRect(x: -4, y: 100, width: 204, height: 20))
+    // The patch does not grow further out of the window.
+    #expect(placed?.patches.first == CGRect(x: -4, y: 99.5, width: 204.5, height: 21))
 }
 
 @Test private func measuresThePortugueseOfEachBlock() {
@@ -173,7 +191,7 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
                     measure: { text, _, width, _, _ in oneLine(text == "Primeiro" ? first : second, in: width) })
     }
     // The second label has only the room that the first one left.
-    #expect(placed(200, 150).map(\.patch) == [
+    #expect(placed(200, 150).map(\.textBox) == [
         CGRect(x: 6, y: 100, width: 200, height: 20),
         CGRect(x: 216, y: 100, width: 150, height: 20),
     ])
@@ -185,7 +203,7 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
     // An answer 50 points to the right of the line.
     let line = para(CGRect(x: 0, y: 100, width: 200, height: 20))
     let answer = CGRect(x: 250, y: 100, width: 40, height: 20)
-    #expect(place(line, taking: CGSize(width: 246, height: 20), otherText: [answer])?.patch.maxX == 246)
+    #expect(place(line, taking: CGSize(width: 246, height: 20), otherText: [answer])?.textBox.maxX == 246)
     #expect(place(line, taking: CGSize(width: 247, height: 20), otherText: [answer]) == nil)
 }
 
@@ -248,26 +266,33 @@ private let tight = CGRect(x: 100, y: 100, width: 200, height: 20)
     // The reader's box is 1 point too tight on each side.
     let ink = tight.insetBy(dx: -1, dy: -1)
     let placed = try #require(place(para(tight), taking: tight.size, isBackground: { !ink.contains($0) }))
-    #expect(placed.patch.contains(ink))
-    #expect(ink.insetBy(dx: -0.5, dy: -0.5).contains(placed.patch))
+    #expect(placed.patches[0].contains(ink))
+    #expect(overClear(ink).contains(placed.patches[0]))
     #expect(placed.textBox == tight)
 }
 
-@Test private func clearSurroundingsAddNothingToThePatch() {
+// Half a point is where the search starts, so this ink is never seen.
+@Test private func patchCoversHalfAPointOfInk() throws {
+    let ink = CGRect(x: 100, y: 100, width: 200.5, height: 20.5)
+    let placed = try #require(place(para(tight), taking: tight.size, isBackground: { !ink.contains($0) }))
+    #expect(placed.patches[0].contains(ink))
+}
+
+@Test private func patchStopsAtTheFirstClearLine() {
     // A button's edge 2 points from the English, with background between them.
     let inside = tight.insetBy(dx: -2, dy: -2)
     let placed = place(para(tight), taking: CGSize(width: 180, height: 18), isBackground: { inside.contains($0) })
-    #expect(placed?.patch == tight)
+    #expect(placed?.patches.first == overClear(tight))
 }
 
 @Test private func sideThatIsNotClearWithinThreePointsStays() {
     // The ink goes 1 point past the bottom, and further past the right side.
     func patch(inkTo edge: CGFloat) -> CGRect? {
         let ink = CGRect(x: 100, y: 100, width: edge - 100, height: 21)
-        return place(para(tight), taking: tight.size, isBackground: { !ink.contains($0) })?.patch
+        return place(para(tight), taking: tight.size, isBackground: { !ink.contains($0) })?.patches.first
     }
-    #expect(patch(inkTo: 303) == CGRect(x: 100, y: 100, width: 203, height: 21))
-    #expect(patch(inkTo: 303.5) == CGRect(x: 100, y: 100, width: 200, height: 21))
+    #expect(patch(inkTo: 303) == CGRect(x: 99.5, y: 99.5, width: 203.5, height: 21.5))
+    #expect(patch(inkTo: 303.5) == CGRect(x: 99.5, y: 99.5, width: 200.5, height: 21.5))
 }
 
 @Test private func inkIsLookedForOnlyInsideTheWindow() {
@@ -278,8 +303,53 @@ private let tight = CGRect(x: 100, y: 100, width: 200, height: 20)
         if !window.contains(point) { outside += 1 }
         return false
     })
-    #expect(placed?.patch == corner)
+    #expect(placed?.patches.first == corner)
     #expect(outside == 0)
+}
+
+// The extension over the English must not run along the whole Portuguese text, where nothing was checked.
+@Test private func inkBelowDoesNotPaintOverAnAnswerBesideIt() throws {
+    let ink = CGRect(x: 100, y: 100, width: 200, height: 22)
+    let answer = CGRect(x: 320, y: 121, width: 60, height: 20)
+    let placed = try #require(place(para(tight), taking: CGSize(width: 290, height: 20), otherText: [answer],
+                                    isBackground: { !ink.contains($0) && !answer.contains($0) }))
+    #expect(placed.patches == [
+        CGRect(x: 99.5, y: 99.5, width: 201, height: 22.5),
+        CGRect(x: 100, y: 100, width: 290, height: 20),
+    ])
+    #expect(!placed.patches.contains { $0.intersects(answer) })
+}
+
+@Test private func inkBesideDoesNotPaintOverAButtonBelowIt() throws {
+    let english = CGRect(x: 100, y: 100, width: 200, height: 50)
+    let ink = CGRect(x: 100, y: 100, width: 202, height: 50)
+    let button = CGRect(x: 301, y: 155, width: 80, height: 30)
+    let placed = try #require(place(para(english, lines: 2), taking: CGSize(width: 200, height: 75),
+                                    isBackground: { !ink.contains($0) && !button.contains($0) }))
+    #expect(placed.patches == [
+        CGRect(x: 99.5, y: 99.5, width: 202.5, height: 51),
+        CGRect(x: 100, y: 100, width: 200, height: 75),
+    ])
+    #expect(!placed.patches.contains { $0.intersects(button) })
+}
+
+@Test private func bothPatchesAreObstaclesForLaterBlocks() {
+    // The first block's ink reaches 2 points below it, and its Portuguese is wider than its English.
+    // The second block does not see that ink, so only the patches can stop it.
+    let ink = CGRect(x: 100, y: 100, width: 200, height: 22)
+    let first = para(tight)
+    func placed(second box: CGRect, _ natural: CGFloat) -> [Int] {
+        placeBlocks(blocks([(first, "Longo"), (para(box), "Curto")]), otherText: [], window: window,
+                    isBackground: { block, point in block.id == 2 || !ink.contains(point) },
+                    measure: { text, _, width, _, _ in oneLine(text == "Longo" ? 340 : natural, in: width) })
+            .map(\.block.id)
+    }
+    // Beside the Portuguese, which ends at 440: 6 points of room on the left, and as much on the right.
+    #expect(placed(second: CGRect(x: 450, y: 110, width: 544, height: 20), 556) == [1, 2])
+    #expect(placed(second: CGRect(x: 450, y: 110, width: 544, height: 20), 557) == [1])
+    // Beside the ink only, 1 point below the Portuguese. The patch over the English ends at 300.5.
+    #expect(placed(second: CGRect(x: 310.5, y: 121, width: 683.5, height: 20), 695.5) == [1, 2])
+    #expect(placed(second: CGRect(x: 310.5, y: 121, width: 683.5, height: 20), 696) == [1])
 }
 
 // MARK: - Unread tiles
@@ -289,9 +359,16 @@ private let tight = CGRect(x: 100, y: 100, width: 200, height: 20)
     let grid = TileGrid(columns: 10, rows: 10, window: window.size)
     let placement = try #require(place(para(CGRect(x: 110, y: 70, width: 80, height: 20)),
                                        taking: CGSize(width: 150, height: 20)))
-    #expect(placement.patch == CGRect(x: 110, y: 70, width: 150, height: 20))
+    #expect(placement.textBox == CGRect(x: 110, y: 70, width: 150, height: 20))
     #expect(visible([placement], unread: [], grid: grid) == [placement])
     #expect(visible([placement], unread: [10, 13, 21], grid: grid) == [placement])
     #expect(visible([placement], unread: [11], grid: grid) == [])
     #expect(visible([placement], unread: [12], grid: grid) == [])
+
+    // The other way round: the English reaches tile 12, and the Portuguese does not.
+    let shorter = try #require(place(para(CGRect(x: 110, y: 70, width: 180, height: 20)),
+                                     taking: CGSize(width: 50, height: 20)))
+    #expect(shorter.textBox == CGRect(x: 110, y: 70, width: 50, height: 20))
+    #expect(visible([shorter], unread: [13], grid: grid) == [shorter])
+    #expect(visible([shorter], unread: [12], grid: grid) == [])
 }
