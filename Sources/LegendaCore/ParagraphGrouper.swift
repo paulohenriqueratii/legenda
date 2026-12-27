@@ -71,7 +71,7 @@ private func hangs(_ lower: TextLine, under upper: TextLine, within limit: CGFlo
 
 /// Starts with a bullet, or with a number such as "1." or "2)". A longer number can be a year that
 /// ends a sentence, and "–" is a dash inside one.
-private func startsListItem(_ text: String) -> Bool {
+func startsListItem(_ text: String) -> Bool {
     text.prefixMatch(of: #/[•◦▪‣]|[-*]\s|\d{1,2}[.)]\s/#) != nil
 }
 

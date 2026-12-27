@@ -64,7 +64,7 @@ public func mergeRead(
 }
 
 /// Whether the boxes share more than half of the smaller one.
-private func overlaps(_ a: CGRect, _ b: CGRect) -> Bool {
+func overlaps(_ a: CGRect, _ b: CGRect) -> Bool {
     let shared = a.intersection(b)
     let smaller = min(a.width * a.height, b.width * b.height)
     return !shared.isNull && shared.width * shared.height * 2 > smaller
