@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
 
 /// A window frame measured from the top-left of the primary screen, as AppKit places it: from the
