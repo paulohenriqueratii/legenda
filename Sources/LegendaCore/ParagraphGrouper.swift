@@ -56,19 +56,31 @@ private func continues(_ upper: TextLine, with lower: TextLine) -> Bool {
     return h <= 1.35 * min(upper.box.height, lower.box.height)
         && gap(upper, lower) >= -0.3 * h
         && gap(upper, lower) <= 0.9 * h
-        && (sharesLeftEdge(upper, lower) || sharesCenter(upper, lower))
+        && (sharesLeftEdge(upper, lower) || sharesCenter(upper, lower)
+            || hangs(lower, under: upper, within: 2 * h))
+        && !startsListItem(lower.text)
+        // Lines of code are separate statements. Last, because it is the slowest check.
+        && (shouldTranslate(upper.text) || shouldTranslate(lower.text))
+}
+
+/// Whether the line is indented under a list item, as the item's wrapped text is.
+private func hangs(_ lower: TextLine, under upper: TextLine, within limit: CGFloat) -> Bool {
+    let indent = lower.box.minX - upper.box.minX
+    return indent >= 0 && indent <= limit && startsListItem(upper.text)
+}
+
+/// Starts with a bullet, or with a number such as "1." or "2)".
+private func startsListItem(_ text: String) -> Bool {
+    text.prefixMatch(of: #/[•◦▪‣]|[-–*]\s|\d+[.)]\s/#) != nil
 }
 
 private func paragraph(_ group: [TextLine], among all: [TextLine]) -> Paragraph {
     let first = group[0]
     var text = first.text
     for line in group.dropFirst() {
-        if text.hasSuffix("-"), line.text.first?.isLowercase == true {
-            text.removeLast()
-            text += line.text
-        } else {
-            text += " " + line.text
-        }
+        // Browsers break lines at hyphens that are already in the text, so the hyphen stays.
+        let splitsWord = text.hasSuffix("-") && line.text.first?.isLowercase == true
+        text += (splitsWord ? "" : " ") + line.text
     }
 
     let pairs = zip(group, group.dropFirst())
