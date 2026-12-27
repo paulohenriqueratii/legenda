@@ -36,7 +36,7 @@ The code and its tests win over the text of Tasks 1 to 6 in the plan, because re
 - Task 6b added (placement logic in the core) and Tasks 8 and 10 rewritten from the review — less waits for a Mac — cost if wrong: one extra core file
 - fresh text in a changed area replaces a kept line it overlaps — my I2 rule was wrong and Task 10 builds on it — cost if wrong: one function
 - only one or two digits start a numbered item, and an en dash is not a bullet — ordinary sentences were split — cost if wrong: rare lists are joined
-- Ruling (Task 10): a freshly read line must never join a line held only because it touches a moving tile — old and new text could become one paragraph and stay hidden — cost if wrong: one condition; add to the plan after Task 6b
+- Task 10: a freshly read line must never join a line held only because it touches a moving tile — old and new text could become one paragraph and stay hidden — cost if wrong: one condition
 - Task 6b: the patch extends up to 3 points to cover English ink outside a tight box — spec: Portuguese replaces the English — cost if wrong: a border within 3 points of text could be covered
 - Task 6b: a block with a formula inside its box stays in English — a patch would erase the formula — cost if wrong: one condition
 - Task 6b: two separate patches instead of one joined rectangle — my "union" rule could erase an answer's border — cost if wrong: one more rectangle to draw
@@ -44,8 +44,7 @@ The code and its tests win over the text of Tasks 1 to 6 in the plan, because re
 
 ## Known small gaps, left on purpose
 
-- Task 1: no direct test at the -0.3h and 0.9h gap bounds
-- Task 2: `print(x);`, trailing comments, `import numpy as np` and `return total` are translated; "for items in the list, note:" is not
+- Task 2: `print(x);`, trailing comments and `import numpy as np` are translated; "for items in the list, note:" is not
 - Task 2: `len(items) > 0` is translated; "x = 3 works" is not
 - Task 5: with fewer than 100 pixels one stray pixel can become the ink; antialiasing near the box can stop growth, to check in Task 11
 - Task 6: the 1x/2x test proves the formula only; Task 8 and Task 11 must check real displays
