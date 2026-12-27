@@ -126,7 +126,8 @@ private let order = [
     #expect(grownRight(inkTo: 303.5) == 300)
 }
 
-// The skip ends at the first clear line, so it never passes a border.
+// The skip ends at the first clear line, so a border beyond it still stops the growth. A border
+// within 3 points of the box can be taken for the text's own ink.
 @Test private func tightBoxStopsBeforeAThinBorder() {
     let p = para(CGRect(x: 100, y: 100, width: 200, height: 20))
     func grownRight(border: CGFloat) -> CGFloat {

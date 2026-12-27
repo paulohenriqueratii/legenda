@@ -65,13 +65,50 @@ private func merge(_ previous: [TextLine], _ read: [TextLine],
     #expect(merge([wide], [wideRead], unread: [20, 21, 30, 31], moving: [21, 31]) == [wide])
 }
 
-@Test private func lineOverlappingAKeptLineIsNotTaken() {
+@Test private func newTextReplacesALineItOverlapsByMoreThanHalf() {
     let kept = line("Continue", y: 10, width: 80)
     // The smaller box is 40 wide. 20 is half of it.
     let half = line("half", x: 70, y: 10, width: 40)
     let over = line("over", x: 69, y: 10, width: 40)
     #expect(merge([kept], [half], unread: [1]) == [kept, half])
-    #expect(merge([kept], [over], unread: [1]) == [kept])
+    #expect(merge([kept], [over], unread: [1]) == [over])
+}
+
+// Only the tiles to the right of the old text changed.
+@Test private func newTextCompletesAnUnchangedLine() {
+    let start = line("What is the", y: 10)
+    let whole = line("What is the probability of rain", y: 10, width: 250)
+    #expect(merge([start], [whole], unread: [1, 2]) == [whole])
+}
+
+@Test private func newLineReplacesSeveralOldOnes() {
+    let score = line("Score", y: 10), three = line("three", x: 110, y: 10)
+    let read = line("Score four points", y: 10, width: 250)
+    #expect(merge([score, three], [read], unread: [1, 2]) == [read])
+}
+
+@Test private func newTextReplacesALineHeldByAMovingTile() {
+    let old = line("Choose the right answer", y: 10, width: 180)
+    let new = line("Pick one answer", y: 10)
+    #expect(merge([old], [new], unread: [0, 1], moving: [1]) == [new])
+}
+
+@Test private func lineThatShiftsIntoAMovingTileStays() {
+    let old = line("Continue", x: 20, y: 10)
+    let shifted = line("Continue", x: 20.5, y: 10)
+    #expect(merge([old], [shifted], unread: [0], moving: [1]) == [old])
+}
+
+// A moving tile holds the old line until "two" replaces it. "Question" is in an unchanged tile.
+@Test private func restOfAReplacedLineIsTaken() {
+    let old = line("Question one is here", y: 10, width: 280)
+    let read = [line("Question", y: 10), line("two", x: 110, y: 10)]
+    #expect(merge([old], read, unread: [1, 2], moving: [2]) == read)
+}
+
+@Test private func unchangedAreaTakesALineThatWasMissedBefore() {
+    let old = line("Continue", y: 10), missed = line("Why?", y: 60)
+    #expect(merge([old], [old, missed], unread: [20]) == [old, missed])
 }
 
 @Test private func sameTextNearbyKeepsItsBox() {

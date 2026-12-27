@@ -31,9 +31,12 @@ public struct TileGrid: Equatable, Sendable {
     }
 }
 
-/// Combines a new read of the window with the lines already known. A read can differ a little
-/// where nothing changed, so new lines are taken only from the areas that changed. Lines in an area
-/// that is still moving stay as they were until it settles. Ordered top to bottom, then left.
+/// Combines a new read of the window with the lines already known. Ordered top to bottom, then left.
+/// - Where something changed, the new lines replace the old ones they overlap.
+/// - Where nothing changed, the old lines stay, because a new read can differ a little.
+/// - Where something is still moving, the old lines stay until it settles.
+///
+/// Call this before `ChangeDetector.noteRead`, which clears the unread tiles needed here.
 public func mergeRead(
     previous: [TextLine],
     read: [TextLine],
@@ -41,17 +44,23 @@ public func mergeRead(
     moving: Set<Int>,
     grid: TileGrid
 ) -> [TextLine] {
-    let kept = previous.filter {
-        let tiles = grid.tiles(touching: $0.box)
-        return !tiles.isDisjoint(with: moving) || tiles.isDisjoint(with: unread)
+    func touches(_ line: TextLine, _ tiles: Set<Int>) -> Bool {
+        !grid.tiles(touching: line.box).isDisjoint(with: tiles)
     }
-    let taken = read
-        .filter { line in
-            grid.tiles(touching: line.box).isDisjoint(with: moving)
-                && !kept.contains { overlaps($0.box, line.box) }
-        }
-        .map { line in previous.first { isSameLine($0, line) } ?? line }
-    return (kept + taken).sorted { ($0.box.minY, $0.box.minX) < ($1.box.minY, $1.box.minX) }
+
+    let known = previous.filter { line in
+        touches(line, moving) || !touches(line, unread) || read.contains { isSameLine($0, line) }
+    }
+    // A line that is already known keeps its old box, so that it does not move.
+    let candidates = read.filter { line in
+        !touches(line, moving) && !previous.contains { isSameLine($0, line) }
+    }
+    let fresh = candidates.filter { touches($0, unread) }
+    let kept = known.filter { line in !fresh.contains { overlaps($0.box, line.box) } }
+    let missed = candidates.filter { line in
+        !touches(line, unread) && !kept.contains { overlaps($0.box, line.box) }
+    }
+    return (kept + fresh + missed).sorted { ($0.box.minY, $0.box.minX) < ($1.box.minY, $1.box.minX) }
 }
 
 /// Whether the boxes share more than half of the smaller one.

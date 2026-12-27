@@ -102,7 +102,7 @@ func keepsCodeLinesApart(_ code: [String]) {
 }
 
 @Test(arguments: [["• one", "• two", "• three"], ["1. one", "2. two"], ["9) one", "10) two"],
-                  ["•one", "◦two", "▪three", "‣four"], ["- one", "– two", "* three"]])
+                  ["•one", "◦two", "▪three", "‣four"], ["- one", "* two"]])
 func keepsListItemsApart(_ items: [String]) {
     let lines = items.enumerated().map { line($1, 10, 10 + 24 * CGFloat($0), 150, 18) }
     #expect(groupParagraphs(lines).map(\.text) == items)
@@ -112,6 +112,13 @@ func keepsListItemsApart(_ items: [String]) {
 func joinsLineThatOnlyResemblesAListItem(_ text: String) {
     let p = groupParagraphs([line("a first line", 10, 10, 150, 18), line(text, 10, 34, 150, 18)])
     #expect(p.count == 1)
+}
+
+@Test(arguments: [("Alan Turing described the test in", "1950. It became famous later"),
+                  ("Models are powerful", "– but only with good data")])
+func joinsSentenceAcrossAYearOrADash(_ upper: String, _ lower: String) {
+    let p = groupParagraphs([line(upper, 10, 10, 250, 18), line(lower, 10, 34, 220, 18)])
+    #expect(p.map(\.text) == [upper + " " + lower])
 }
 
 @Test func joinsListItemWithHangingIndent() {

@@ -69,9 +69,10 @@ private func hangs(_ lower: TextLine, under upper: TextLine, within limit: CGFlo
     return indent >= 0 && indent <= limit && startsListItem(upper.text)
 }
 
-/// Starts with a bullet, or with a number such as "1." or "2)".
+/// Starts with a bullet, or with a number such as "1." or "2)". A longer number can be a year that
+/// ends a sentence, and "–" is a dash inside one.
 private func startsListItem(_ text: String) -> Bool {
-    text.prefixMatch(of: #/[•◦▪‣]|[-–*]\s|\d+[.)]\s/#) != nil
+    text.prefixMatch(of: #/[•◦▪‣]|[-*]\s|\d{1,2}[.)]\s/#) != nil
 }
 
 private func paragraph(_ group: [TextLine], among all: [TextLine]) -> Paragraph {
