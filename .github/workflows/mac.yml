@@ -1,0 +1,47 @@
+name: mac
+
+on: push
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Show tool versions
+        run: |
+          xcodebuild -version
+          swift --version
+      # Temporary: prints Apple's declarations, removed with the implementation.
+      - name: Show Translation API
+        run: |
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          for F in Translation _Translation_SwiftUI; do
+            I=$(find "$SDK/System" -path "*$F.framework*" -name 'arm64e-apple-macos.swiftinterface' | head -1)
+            echo "=== $F $I"; [ -n "$I" ] && cat "$I"
+          done
+          cat > "$RUNNER_TEMP/languages.swift" <<'S'
+          import Foundation
+          import Translation
+          let a = LanguageAvailability()
+          print(await a.supportedLanguages.map { $0.maximalIdentifier + " " + $0.minimalIdentifier })
+          for (s, t) in [("en", "pt-BR"), ("en-US", "pt-BR"), ("en", "pt")] {
+              print(s, t, await a.status(from: Locale.Language(identifier: s), to: Locale.Language(identifier: t)))
+          }
+          if #available(macOS 26.4, *) {
+              print("default strategy low latency:", a.preferredStrategy == .lowLatency)
+              for s in [TranslationSession.Strategy.lowLatency, .highFidelity] {
+                  print(s, await LanguageAvailability(preferredStrategy: s).status(from: Locale.Language(identifier: "en"), to: Locale.Language(identifier: "pt-BR")))
+              }
+          }
+          S
+          swift "$RUNNER_TEMP/languages.swift" || true
+      - name: Test
+        run: swift test
+      - name: Build the app
+        run: scripts/make-app.sh
+      - name: Check the signature
+        run: codesign --verify --strict dist/Legenda.app
