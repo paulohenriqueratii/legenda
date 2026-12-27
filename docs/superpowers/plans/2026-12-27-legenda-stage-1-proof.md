@@ -280,7 +280,7 @@ Added after the review of Tasks 1 to 6, so that less of the drawing logic waits 
 
 **Interfaces — Consumes:** `Block`, `Fit`, `RGB`, `TileGrid`, `availableBox`, `chooseFit`. **Produces:**
 ```swift
-public struct Placement: Equatable, Sendable { public var block: Block; public var fit: Fit; public var textBox: CGRect; public var patch: CGRect; public var isCentered: Bool }
+public struct Placement: Equatable, Sendable { public var block: Block; public var fit: Fit; public var textBox: CGRect; public var patches: [CGRect]; public var isCentered: Bool }
 public func placeBlocks(_ blocks: [Block], otherText: [CGRect], window: CGRect,
   isBackground: (Block, CGPoint) -> Bool,
   measure: (_ text: String, _ block: Block, _ width: CGFloat, _ fontScale: CGFloat, _ lineSpacing: CGFloat) -> CGSize) -> [Placement]
@@ -302,7 +302,7 @@ public func visible(_ placements: [Placement], unread: Set<Int>, grid: TileGrid)
 ```
 
 - [ ] **Step 2:** Run `swift test --filter PlacementTests`. Expected: it fails to compile.
-- [ ] **Step 3: Implement.** Place blocks from top to bottom, then left to right. Obstacles are `otherText`, the patches already placed and the original boxes of the blocks still to come. `patch` is the union of the original box and `textBox`. `isCentered` is true when the available box grew on both sides, or when the paragraph has several lines, is centered and is not a list item.
+- [ ] **Step 3: Implement.** Place blocks from top to bottom, then left to right. Obstacles are `otherText`, the patches already placed and the original boxes of the blocks still to come. `patches` holds two rectangles, never joined: the English box extended over its own ink by up to 3 points, and `textBox`. `isCentered` is true when the available box grew on both sides by the same amount, or when the paragraph has several lines, is centered and is not a list item.
 - [ ] **Step 4:** Run `swift test`. Expected: all pass.
 - [ ] **Step 5:** Commit: `feat: place translated text`
 
@@ -415,12 +415,13 @@ struct PlacedText: Equatable { let placement: Placement; let background: RGB; le
 @Test func slowTranslationDoesNotBlockNextRead()
 @Test func survivingBlockKeepsItsRequest()     // a second read does not cancel or repeat it
 @Test func failedTranslationIsTriedAgain()     // English stays meanwhile; retried on the next read, at most 3 times
+@Test func newTextDoesNotJoinALineHeldByAnAnimation()
 @Test func formulasAreNotSentToTranslator()    // and they are passed to placeBlocks as otherText
 ```
 
 - [ ] **Step 2:** Run `swift test --filter CoordinatorTests`. Expected: it fails to compile.
-- [ ] **Step 3: Implement the coordinator.** `handle` runs `mergeRead`, `groupParagraphs`, `shouldTranslate`, `LessonState.apply`, then translates. After any wait it uses the newest frame, window and unread tiles. A background pixel is one within 10 per channel of the block's background; points outside the image are not background.
-- [ ] **Step 4: Implement the overlay:** a borderless, non-activating panel that ignores mouse events, joins full-screen spaces and matches Brilliant's frame. Each text draws its patch and Portuguese in the system font, scaled so its line height matches the English. Line spacing 1 is the English pitch: `(box.height - lineHeight) / (lineCount - 1)`. Fade in 180 ms.
+- [ ] **Step 3: Implement the coordinator.** `mergeRead` runs before `ChangeDetector.noteRead`. A freshly read line never joins a line that is kept only because it touches a moving tile: group those two sets separately. `handle` runs `mergeRead`, `groupParagraphs`, `shouldTranslate`, `LessonState.apply`, then translates. After any wait it uses the newest frame, window and unread tiles. A background pixel is one within 10 per channel of the block's background; points outside the image are not background.
+- [ ] **Step 4: Implement the overlay:** a borderless, non-activating panel that ignores mouse events, joins full-screen spaces and matches Brilliant's frame. Each text fills both of its `patches`, then draws the Portuguese in the system font, laid out at `fit.size.width`, scaled so its line height matches the English. Line spacing 1 is the English pitch: `(box.height - lineHeight) / (lineCount - 1)`. Fade in 180 ms.
 - [ ] **Step 4b: Implement `ProofLog`:** append `settle_to_draw_ms,block_count,unfitted_count` to `~/Library/Logs/Legenda/proof.csv`.
 - [ ] **Step 5:** Run `swift test && scripts/make-app.sh`. Expected: all pass.
 - [ ] **Step 6:** Commit: `feat: live Portuguese overlay`
