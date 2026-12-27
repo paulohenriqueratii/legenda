@@ -49,7 +49,10 @@ public func chooseFit(
     return nil
 }
 
+/// Between points along a probe line.
 private let step: CGFloat = 2
+/// Between probe lines. Borders can be only half a point thick.
+private let probeStep: CGFloat = 0.5
 private let clearance: CGFloat = 4
 
 private enum Side {
@@ -113,13 +116,15 @@ private func growth(
     }
 
     // Probe far enough past the room to keep the clearance, but never outside the window.
-    var distance = step
-    while distance < limit && distance < room + clearance + step {
+    var distance = probeStep
+    while distance < limit && distance < room + clearance + probeStep {
         if !probeLine(of: box, toward: side, at: distance).allSatisfy(isBackground) {
-            room = min(room, distance - step - clearance)
+            // The clearance starts at the last clear line. The box still grows in whole steps.
+            let clear = distance - probeStep - clearance
+            room = min(room, (clear / step).rounded(.down) * step)
             break
         }
-        distance += step
+        distance += probeStep
     }
     return max(0, room)
 }

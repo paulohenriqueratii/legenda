@@ -79,6 +79,25 @@ private let order = [
     #expect(box.maxY >= 194)
 }
 
+// Borders 0.5 points wide, placed between positions 2 points apart.
+@Test private func singleLineStopsBeforeAThinBorder() {
+    let p = para(CGRect(x: 100, y: 100, width: 200, height: 20))
+    let box = availableBox(for: p, obstacles: [], window: window) { point in
+        !(point.x >= 351 && point.x < 351.5)
+    }
+    #expect(box.maxX <= 347)
+    #expect(box.maxX >= 345)
+}
+
+@Test private func paragraphStopsBeforeAThinBorder() {
+    let p = para(CGRect(x: 100, y: 100, width: 400, height: 60), lines: 3)
+    let box = availableBox(for: p, obstacles: [], window: window) { point in
+        !(point.y >= 201 && point.y < 201.5)
+    }
+    #expect(box.maxY <= 197)
+    #expect(box.maxY >= 195)
+}
+
 @Test private func singleLineGrowsSideways() {
     let left = para(CGRect(x: 100, y: 100, width: 200, height: 20))
     let below = CGRect(x: 100, y: 130, width: 900, height: 20)
