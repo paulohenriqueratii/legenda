@@ -27,3 +27,11 @@ private func translatesProse(_ s: String) { #expect(shouldTranslate(s)) }
                   "while queue:", "class Node:", "if(ready):", "y - 2x", "ab / 4",
                   "is x < 5", "a-b", "n ≠ 10"])
 private func leavesMoreCodeAndMathAlone(_ s: String) { #expect(!shouldTranslate(s)) }
+
+// A call or a colon inside a sentence does not make it code.
+@Test(arguments: ["Solve f(x)", "Evaluate sin(x).", "Find P(A)", "for example:",
+                  "if the model is correct:"])
+private func translatesProseThatResemblesCode(_ s: String) { #expect(shouldTranslate(s)) }
+
+@Test(arguments: ["return f(x)", "for word in sentence:", "if x > 3:", "while True:", "class Model:"])
+private func leavesStatementsAlone(_ s: String) { #expect(!shouldTranslate(s)) }

@@ -18,14 +18,45 @@ private func words(in text: String) -> [String] {
 }
 
 private func looksLikeCode(_ text: String) -> Bool {
-    startsBlock(text) || (hasCall(text) && words(in: outsideParentheses(text)).count < 3)
+    let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return startsBlock(line) || (hasCall(line) && isStatement(line))
 }
 
-/// A line such as `for i in range(10):`.
-private func startsBlock(_ text: String) -> Bool {
-    let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
+/// A line that opens a block, such as `for i in range(10):`.
+private func startsBlock(_ line: String) -> Bool {
+    guard line.hasSuffix(":") else { return false }
+    if line.hasPrefix("def ") || line.hasPrefix("class ") { return true }
+    if line.hasPrefix("for ") { return line.contains(" in ") }
+
     let keyword = line.prefix { $0.isLetter }
-    return line.hasSuffix(":") && ["def", "for", "if", "while", "class"].contains(keyword)
+    guard keyword == "if" || keyword == "while" else { return false }
+    let condition = String(line.dropFirst(keyword.count))
+    return condition.contains { "<>≤≥≠".contains($0) }
+        || condition.contains("==") || condition.contains("!=")
+        || hasCall(condition)
+        || words(in: condition).count <= 2
+}
+
+/// Whether a line with a call is code rather than a sentence that mentions one.
+private func isStatement(_ line: String) -> Bool {
+    isSingleCall(line)
+        || line.hasPrefix("return ") || line.hasPrefix("import ")
+        || (hasMathOperator(line) && words(in: outsideParentheses(line)).count < 3)
+}
+
+/// The whole line is one call, such as `items.append(x)`.
+private func isSingleCall(_ line: String) -> Bool {
+    guard let open = line.firstIndex(of: "("),
+          line[..<open].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." })
+    else { return false }
+    var depth = 0
+    for i in line[open...].indices {
+        if line[i] == "(" { depth += 1 }
+        if line[i] == ")" { depth -= 1 }
+        // The first "(" must close at the very end.
+        if depth == 0 { return line.index(after: i) == line.endIndex }
+    }
+    return false
 }
 
 /// A name directly followed by "(", other than a plural such as "word(s)".
