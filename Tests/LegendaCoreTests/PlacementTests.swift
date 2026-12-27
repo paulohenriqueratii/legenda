@@ -240,6 +240,48 @@ private func oneLine(_ natural: CGFloat, in width: CGFloat) -> CGSize {
     #expect(placed.map(\.block.id) == [2])
 }
 
+// MARK: - English outside a tight box
+
+private let tight = CGRect(x: 100, y: 100, width: 200, height: 20)
+
+@Test private func patchCoversInkAroundATightBox() throws {
+    // The reader's box is 1 point too tight on each side.
+    let ink = tight.insetBy(dx: -1, dy: -1)
+    let placed = try #require(place(para(tight), taking: tight.size, isBackground: { !ink.contains($0) }))
+    #expect(placed.patch.contains(ink))
+    #expect(ink.insetBy(dx: -0.5, dy: -0.5).contains(placed.patch))
+    #expect(placed.textBox == tight)
+}
+
+@Test private func clearSurroundingsAddNothingToThePatch() {
+    // A button's edge 2 points from the English, with background between them.
+    let inside = tight.insetBy(dx: -2, dy: -2)
+    let placed = place(para(tight), taking: CGSize(width: 180, height: 18), isBackground: { inside.contains($0) })
+    #expect(placed?.patch == tight)
+}
+
+@Test private func sideThatIsNotClearWithinThreePointsStays() {
+    // The ink goes 1 point past the bottom, and further past the right side.
+    func patch(inkTo edge: CGFloat) -> CGRect? {
+        let ink = CGRect(x: 100, y: 100, width: edge - 100, height: 21)
+        return place(para(tight), taking: tight.size, isBackground: { !ink.contains($0) })?.patch
+    }
+    #expect(patch(inkTo: 303) == CGRect(x: 100, y: 100, width: 203, height: 21))
+    #expect(patch(inkTo: 303.5) == CGRect(x: 100, y: 100, width: 200, height: 21))
+}
+
+@Test private func inkIsLookedForOnlyInsideTheWindow() {
+    // 1 point from the window's top and left edges, with ink on every point.
+    var outside = 0
+    let corner = CGRect(x: 1, y: 1, width: 200, height: 20)
+    let placed = place(para(corner), taking: corner.size, isBackground: { point in
+        if !window.contains(point) { outside += 1 }
+        return false
+    })
+    #expect(placed?.patch == corner)
+    #expect(outside == 0)
+}
+
 // MARK: - Unread tiles
 
 @Test private func hidesPlacementsOverUnreadTiles() throws {

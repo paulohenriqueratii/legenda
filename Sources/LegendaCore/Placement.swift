@@ -96,8 +96,9 @@ private func place(
     let textBox = CGRect(x: max(space.minX, min(x, space.maxX - size.width)),
                          y: max(space.minY, min(y, space.maxY - size.height)),
                          width: size.width, height: size.height)
-    return Placement(block: block, fit: fit, textBox: textBox, patch: english.union(textBox),
-                     isCentered: isCentered)
+    // The reader's box can cut off the edge of the English.
+    let patch = boxWithOverhang(english, window: window, isBackground: isBackground).union(textBox)
+    return Placement(block: block, fit: fit, textBox: textBox, patch: patch, isCentered: isCentered)
 }
 
 /// A single line is centered when its space has the same middle. `Paragraph.isCentered` is only a

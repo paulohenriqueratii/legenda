@@ -58,7 +58,7 @@ private let clearance: CGFloat = 4
 private let maxOverhang: CGFloat = 3
 
 private enum Side {
-    case left, right, bottom
+    case left, right, top, bottom
 }
 
 /// The paragraph's box, grown into empty space. A paragraph grows down. A single line grows
@@ -101,27 +101,16 @@ private func growth(
     window: CGRect,
     isBackground: (CGPoint) -> Bool
 ) -> CGFloat {
-    let limit = switch side {
-    case .left: box.minX - window.minX
-    case .right: window.maxX - box.maxX
-    case .bottom: window.maxY - box.maxY
-    }
-
+    let limit = roomInWindow(window, from: box, toward: side)
     var room = min(limit, roomBeforeObstacles(obstacles, from: box, toward: side))
-
-    func isClear(at distance: CGFloat) -> Bool {
-        probeLine(of: box, toward: side, at: distance)
-            .filter(window.contains)
-            .allSatisfy(isBackground)
-    }
-
-    let overhang = stride(from: probeStep, through: maxOverhang, by: probeStep)
-    guard let firstClear = overhang.first(where: { $0 < limit && isClear(at: $0) }) else { return 0 }
+    guard let firstClear = firstClearDistance(from: box, toward: side, window: window,
+                                              isBackground: isBackground)
+    else { return 0 }
 
     // Probe far enough past the room to keep the clearance, but never outside the window.
     var distance = firstClear + probeStep
     while distance < limit && distance < room + clearance + probeStep {
-        if !isClear(at: distance) {
+        if !isClear(at: distance, from: box, toward: side, window: window, isBackground: isBackground) {
             // The clearance starts at the last clear line. The box still grows in whole steps.
             let clear = distance - probeStep - clearance
             room = min(room, (clear / step).rounded(.down) * step)
@@ -132,16 +121,69 @@ private func growth(
     return max(0, room)
 }
 
+/// The box, extended on each side over ink that reaches a little outside it. A side stays as it is
+/// when its surroundings are clear, or when the ink does not end within `maxOverhang`.
+func boxWithOverhang(_ box: CGRect, window: CGRect, isBackground: (CGPoint) -> Bool) -> CGRect {
+    func overhang(_ side: Side) -> CGFloat {
+        let firstClear = firstClearDistance(from: box, toward: side, window: window,
+                                            isBackground: isBackground)
+        // Clear at the first probe line means that no ink was found.
+        guard let firstClear, firstClear > probeStep else { return 0 }
+        return firstClear
+    }
+    let left = overhang(.left)
+    let top = overhang(.top)
+    return CGRect(x: box.minX - left, y: box.minY - top,
+                  width: box.width + left + overhang(.right),
+                  height: box.height + top + overhang(.bottom))
+}
+
+/// The distance from the edge to the first line with only background, past any ink that reaches
+/// outside the box. Nil when there is none within `maxOverhang`.
+private func firstClearDistance(
+    from box: CGRect,
+    toward side: Side,
+    window: CGRect,
+    isBackground: (CGPoint) -> Bool
+) -> CGFloat? {
+    let limit = roomInWindow(window, from: box, toward: side)
+    return stride(from: probeStep, through: maxOverhang, by: probeStep).first {
+        $0 < limit && isClear(at: $0, from: box, toward: side, window: window, isBackground: isBackground)
+    }
+}
+
+private func isClear(
+    at distance: CGFloat,
+    from box: CGRect,
+    toward side: Side,
+    window: CGRect,
+    isBackground: (CGPoint) -> Bool
+) -> Bool {
+    probeLine(of: box, toward: side, at: distance)
+        .filter(window.contains)
+        .allSatisfy(isBackground)
+}
+
+private func roomInWindow(_ window: CGRect, from box: CGRect, toward side: Side) -> CGFloat {
+    switch side {
+    case .left: box.minX - window.minX
+    case .right: window.maxX - box.maxX
+    case .top: box.minY - window.minY
+    case .bottom: window.maxY - box.maxY
+    }
+}
+
 /// How far the edge can move out before it comes within the clearance of another text.
 private func roomBeforeObstacles(_ obstacles: [CGRect], from box: CGRect, toward side: Side) -> CGFloat {
     var room = CGFloat.infinity
     for other in obstacles {
-        let sharesBand = side == .bottom
+        let sharesBand = side == .top || side == .bottom
             ? other.minX < box.maxX && other.maxX > box.minX
             : other.minY < box.maxY && other.maxY > box.minY
         let (near, far) = switch side {
         case .left: (box.minX - other.maxX, box.minX - other.minX)
         case .right: (other.minX - box.maxX, other.maxX - box.maxX)
+        case .top: (box.minY - other.maxY, box.minY - other.minY)
         case .bottom: (other.minY - box.maxY, other.maxY - box.maxY)
         }
         // `far` is not positive when the obstacle is wholly behind this edge.
@@ -154,12 +196,13 @@ private func roomBeforeObstacles(_ obstacles: [CGRect], from box: CGRect, toward
 
 /// Points every 2 points along an edge of the box moved out by `distance`, including both ends.
 private func probeLine(of box: CGRect, toward side: Side, at distance: CGFloat) -> [CGPoint] {
-    let ends = side == .bottom ? (box.minX, box.maxX) : (box.minY, box.maxY)
+    let ends = side == .top || side == .bottom ? (box.minX, box.maxX) : (box.minY, box.maxY)
     let along = Array(stride(from: ends.0, to: ends.1, by: step)) + [ends.1]
     return along.map {
         switch side {
         case .left: CGPoint(x: box.minX - distance, y: $0)
         case .right: CGPoint(x: box.maxX + distance, y: $0)
+        case .top: CGPoint(x: $0, y: box.minY - distance)
         case .bottom: CGPoint(x: $0, y: box.maxY + distance)
         }
     }
