@@ -154,7 +154,8 @@ public struct ChangeDetector: Sendable {
   public private(set) var moving: Set<Int>
   public mutating func ingest(_ hashes: [UInt64], at time: TimeInterval) -> Set<Int>  // tiles that just settled
   public mutating func tick(at time: TimeInterval) -> Set<Int>  // same, when no new frame arrives
-  public mutating func noteRead(settled: Set<Int>, tilesWithText: Set<Int>)
+  public private(set) var unread: Set<Int>  // changed since last read
+  public mutating func noteRead(settled: Set<Int>, tilesWithText: Set<Int>, frameTime: TimeInterval)
 }
 ```
 
@@ -167,7 +168,7 @@ public struct ChangeDetector: Sendable {
 @Test func changeRestartsTheWait()                 // a change at 0.2 s settles at 0.45 s
 @Test func textlessTileGoesQuiet()                 // after 3 textless reads in a row, a change is no longer reported at 0.25 s
 @Test func quietTileIsStillReadAfterOneSecond()    // answer feedback can appear where the mascot was
-@Test func newScreenWakesQuietTiles()              // when 30% or more of tiles change in one frame
+@Test func newScreenWakesQuietTiles()              // when 15% or more of tiles change in one frame
 ```
 
 - [ ] **Step 2:** Run `swift test --filter ChangeDetectorTests`. Expected: it fails to compile.
@@ -271,6 +272,40 @@ public func isCovered(_ target: CGRect, by windowsAbove: [CGRect]) -> Bool      
 - [ ] **Step 4:** Run `swift test`. Expected: every core test passes.
 - [ ] **Step 5:** Commit: `feat: window geometry`
 
+### Task 6b: Place the Portuguese
+
+Added after the review of Tasks 1 to 6, so that less of the drawing logic waits for a Mac. That review also added `ReadMerger.swift` (`TileGrid`, `mergeRead`) and changed several rules; the code and its tests are the reference.
+
+**Files:** Create `Sources/LegendaCore/Placement.swift`. Test: `Tests/LegendaCoreTests/PlacementTests.swift`
+
+**Interfaces — Consumes:** `Block`, `Fit`, `RGB`, `TileGrid`, `availableBox`, `chooseFit`. **Produces:**
+```swift
+public struct Placement: Equatable, Sendable { public var block: Block; public var fit: Fit; public var textBox: CGRect; public var patches: [CGRect]; public var isCentered: Bool }
+public func placeBlocks(_ blocks: [Block], otherText: [CGRect], window: CGRect,
+  isBackground: (Block, CGPoint) -> Bool,
+  measure: (_ text: String, _ block: Block, _ width: CGFloat, _ fontScale: CGFloat, _ lineSpacing: CGFloat) -> CGSize) -> [Placement]
+public func visible(_ placements: [Placement], unread: Set<Int>, grid: TileGrid) -> [Placement]
+```
+
+- [ ] **Step 1: Write the failing tests.**
+
+```swift
+@Test func skipsBlocksWithoutPortuguese()
+@Test func skipsBlocksThatDoNotFit()
+@Test func wordWiderThanTheSpaceDoesNotFit()      // measure returns a width larger than the one offered
+@Test func patchCoversTheEnglish()                // text 200x18 over English 200x20 gives a patch 20 high
+@Test func patchCoversOnlyWhatIsDrawn()           // not the whole available width
+@Test func neighboursDoNotGrowIntoEachOther()     // two centered labels with 60 points between them
+@Test func untranslatedTextIsAnObstacle()         // otherText holds formulas and answers left in English
+@Test func hidesPlacementsOverUnreadTiles()
+@Test func listItemIsNeverCentered()
+```
+
+- [ ] **Step 2:** Run `swift test --filter PlacementTests`. Expected: it fails to compile.
+- [ ] **Step 3: Implement.** Place blocks from top to bottom, then left to right. Obstacles are `otherText`, the patches already placed and the original boxes of the blocks still to come. `patches` holds two rectangles, never joined: the English box extended over its own ink by up to 3 points, and `textBox`. `isCentered` is true when the available box grew on both sides by the same amount, or when the paragraph has several lines, is centered and is not a list item.
+- [ ] **Step 4:** Run `swift test`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: place translated text`
+
 ---
 
 ## Part B: a Mac is required
@@ -315,7 +350,8 @@ func appleLanguageState() async -> LanguageState
 ```swift
 struct WindowSnapshot: Equatable, Sendable { let id: CGWindowID; let frame: CGRect; let isVisible: Bool }
 @MainActor final class BrilliantWindow { func current() -> WindowSnapshot? }
-struct Frame: @unchecked Sendable { let image: CGImage; let windowSize: CGSize; let tileHashes: [UInt64] }
+struct Frame: @unchecked Sendable { let image: CGImage; let windowSize: CGSize; let tileHashes: [UInt64]; let time: TimeInterval }
+// Frame.time and ChangeDetector.tick use the same clock
 actor WindowCapture { func frames(of window: CGWindowID) async throws -> AsyncStream<Frame>; func stop() async }
 struct TextReader: Sendable { func read(_ image: CGImage, windowSize: CGSize) async throws -> [TextLine] }
 ```
@@ -334,9 +370,9 @@ struct TextReader: Sendable { func read(_ image: CGImage, windowSize: CGSize) as
 
 - [ ] **Step 2:** Run `swift test --filter TextReaderTests`. Expected: it fails to compile.
 - [ ] **Step 3: Implement `TextReader`** with `RecognizeTextRequest`: accurate level, language `en-US`, automatic detection off. Drop lines under `minimumConfidence`.
-- [ ] **Step 4: Implement `BrilliantWindow`:** the largest on-screen, layer-0 window whose owner is named "Brilliant", from `CGWindowListCopyWindowInfo`. `isVisible` is false when `isCovered` is true for windows above it, ignoring Legenda's own.
+- [ ] **Step 4: Implement `BrilliantWindow`:** the largest on-screen, layer-0 window whose owner is named "Brilliant", from `CGWindowListCopyWindowInfo`. `isVisible` is false when `isCovered` is true for windows above it, ignoring Legenda's own. Use `NSScreen.screens[0]` for the primary screen's height.
 - [ ] **Step 5: Implement `WindowCapture`:** `SCContentFilter(desktopIndependentWindow:)`, at most 10 frames per second, no cursor, no shadow, native scale, 16 by 12 tiles. Restart when the window's size or display changes.
-- [ ] **Step 6:** Run the test again. Expected: pass.
+- [ ] **Step 6:** Run the test again. Expected: pass. Then print Vision's boxes for the fixture and for two made-up images, a bulleted list and a code block, and record in the report how their heights and edges differ from the numbers in Task 1 and whether bullet marks are read.
 - [ ] **Step 7:** Commit: `feat: capture and read Brilliant`
 
 ### Task 9: Translate with Apple
@@ -361,10 +397,11 @@ actor AppleTranslator: Translating { init() }
 
 **Interfaces — Consumes:** everything above. **Produces:**
 ```swift
-struct PlacedBlock: Equatable { let block: Block; let box: CGRect; let fit: Fit; let background: RGB; let ink: RGB }
-@MainActor protocol OverlayShowing { func show(_ blocks: [PlacedBlock], over window: WindowSnapshot); func hide() }
+struct PlacedText: Equatable { let placement: Placement; let background: RGB; let ink: RGB }
+@MainActor protocol OverlayShowing { func show(_ texts: [PlacedText], over window: WindowSnapshot); func hide() }
 @MainActor final class Coordinator { init(translator: any Translating, overlay: any OverlayShowing); func start(); func stop()
-  func handle(lines: [TextLine], image: CGImage, window: WindowSnapshot, movingTiles: Set<Int>) async
+  func tilesChanged(unread: Set<Int>, moving: Set<Int>)      // called for every frame; hides at once
+  func handle(lines: [TextLine], frame: Frame, unread: Set<Int>, moving: Set<Int>) async
   func windowChanged(_ window: WindowSnapshot?) }
 ```
 
@@ -372,14 +409,20 @@ struct PlacedBlock: Equatable { let block: Block; let box: CGRect; let fit: Fit;
 
 ```swift
 @Test func lateTranslationIsNeverShown()       // screen A is slow, B arrives, then A returns: A's text is not shown
+@Test func hidesAsSoonAsTilesChange()          // before the new text is read
 @Test func hidesWhenWindowMovesOrIsCovered()
-@Test func failedTranslationKeepsEnglish()     // the overlay gets no Portuguese and nothing crashes
-@Test func formulasAreNotSentToTranslator()
+@Test func redrawsWhenWindowStopsMoving()      // without a new read
+@Test func slowTranslationDoesNotBlockNextRead()
+@Test func survivingBlockKeepsItsRequest()     // a second read does not cancel or repeat it
+@Test func failedTranslationIsTriedAgain()     // English stays meanwhile; retried on the next read, at most 3 times
+@Test func newTextDoesNotJoinALineHeldByAnAnimation()
+@Test func formulasAreNotSentToTranslator()    // and they are passed to placeBlocks as otherText
 ```
 
 - [ ] **Step 2:** Run `swift test --filter CoordinatorTests`. Expected: it fails to compile.
-- [ ] **Step 3: Implement the overlay:** a borderless, non-activating panel that ignores mouse events, joins full-screen spaces and matches Brilliant's frame. Each block draws a background patch and Portuguese in the system font, scaled so its line height matches the English. When `chooseFit` returns nil, draw nothing for that block. Hide blocks whose tiles are moving.
-- [ ] **Step 4: Implement `ProofLog`:** append `settle_to_draw_ms,block_count,unfitted_count` to `~/Library/Logs/Legenda/proof.csv`.
+- [ ] **Step 3: Implement the coordinator.** `mergeRead` runs before `ChangeDetector.noteRead`. A freshly read line never joins a line that is kept only because it touches a moving tile: group those two sets separately. `handle` runs `mergeRead`, `groupParagraphs`, `shouldTranslate`, `LessonState.apply`, then translates. After any wait it uses the newest frame, window and unread tiles. A background pixel is one within 10 per channel of the block's background; points outside the image are not background.
+- [ ] **Step 4: Implement the overlay:** a borderless, non-activating panel that ignores mouse events, joins full-screen spaces and matches Brilliant's frame. Each text fills both of its `patches`, then draws the Portuguese in the system font, laid out at `fit.size.width`, scaled so its line height matches the English. Line spacing 1 is the English pitch: `(box.height - lineHeight) / (lineCount - 1)`. Fade in 180 ms.
+- [ ] **Step 4b: Implement `ProofLog`:** append `settle_to_draw_ms,block_count,unfitted_count` to `~/Library/Logs/Legenda/proof.csv`.
 - [ ] **Step 5:** Run `swift test && scripts/make-app.sh`. Expected: all pass.
 - [ ] **Step 6:** Commit: `feat: live Portuguese overlay`
 
