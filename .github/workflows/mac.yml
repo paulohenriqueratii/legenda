@@ -45,3 +45,13 @@ jobs:
         run: scripts/make-app.sh
       - name: Check the signature
         run: codesign --verify --strict dist/Legenda.app
+      # Temporary: shows that the app starts and what its window looks like.
+      - name: Start the app
+        continue-on-error: true
+        run: |
+          open dist/Legenda.app
+          sleep 10
+          pgrep -lx Legenda
+          screencapture -x "$RUNNER_TEMP/screen.png"
+          sips -Z 1100 -s format jpeg -s formatOptions 55 "$RUNNER_TEMP/screen.png" --out "$RUNNER_TEMP/screen.jpg"
+          echo "IMAGE-BEGIN"; base64 -b 200 -i "$RUNNER_TEMP/screen.jpg"; echo "IMAGE-END"
