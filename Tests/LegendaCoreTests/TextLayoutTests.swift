@@ -98,6 +98,47 @@ private let order = [
     #expect(box.maxY >= 195)
 }
 
+// The text reader's boxes can cut off the edge of the ink.
+@Test private func boxOnePointTooNarrowStillGrows() {
+    let p = para(CGRect(x: 100, y: 100, width: 200, height: 20))
+    let box = availableBox(for: p, obstacles: [], window: window) { point in
+        !(point.x >= 300 && point.x <= 301) && point.x < 500
+    }
+    #expect(box == CGRect(x: 100, y: 100, width: 394, height: 20))
+}
+
+@Test private func boxHalfAPointTooShortStillGrows() {
+    let p = para(CGRect(x: 100, y: 100, width: 400, height: 60), lines: 3)
+    let box = availableBox(for: p, obstacles: [], window: window) { point in
+        !(point.y >= 160 && point.y <= 160.5) && point.y < 220
+    }
+    #expect(box == CGRect(x: 100, y: 100, width: 400, height: 114))
+}
+
+@Test private func skipsAtMostThreePointsOfInk() {
+    let p = para(CGRect(x: 100, y: 100, width: 200, height: 20))
+    func grownRight(inkTo edge: CGFloat) -> CGFloat {
+        availableBox(for: p, obstacles: [], window: window) { point in
+            !(point.x >= 300 && point.x < edge) && point.x < 500
+        }.maxX
+    }
+    #expect(grownRight(inkTo: 303) == 494)
+    #expect(grownRight(inkTo: 303.5) == 300)
+}
+
+// The skip ends at the first clear line, so it never passes a border.
+@Test private func tightBoxStopsBeforeAThinBorder() {
+    let p = para(CGRect(x: 100, y: 100, width: 200, height: 20))
+    func grownRight(border: CGFloat) -> CGFloat {
+        availableBox(for: p, obstacles: [], window: window) { point in
+            !(point.x >= 300 && point.x <= 301)
+                && !(point.x >= border && point.x < border + 0.5)
+        }.maxX
+    }
+    #expect(grownRight(border: 303.5) == 300)
+    #expect(grownRight(border: 311) == 306)
+}
+
 @Test private func singleLineGrowsSideways() {
     let left = para(CGRect(x: 100, y: 100, width: 200, height: 20))
     let below = CGRect(x: 100, y: 130, width: 900, height: 20)
@@ -105,11 +146,35 @@ private let order = [
     let grown = availableBox(for: left, obstacles: [below, right], window: window) { _ in true }
     #expect(grown == CGRect(x: 100, y: 100, width: 396, height: 20))
 
-    // Blocked on the right only, so both sides stop there.
-    let centered = para(CGRect(x: 900, y: 100, width: 200, height: 20), centered: true)
-    let neighbour = CGRect(x: 1154, y: 100, width: 100, height: 20)
-    let both = availableBox(for: centered, obstacles: [neighbour], window: window) { _ in true }
+    // The same space on both sides, up to one line height.
+    let middle = para(CGRect(x: 900, y: 100, width: 200, height: 20))
+    let before = CGRect(x: 700, y: 100, width: 126, height: 20)
+    let after = CGRect(x: 1154, y: 100, width: 100, height: 20)
+    let both = availableBox(for: middle, obstacles: [before, after], window: window) { _ in true }
     #expect(both == CGRect(x: 850, y: 100, width: 300, height: 20))
+    // One point more on the left.
+    let farther = before.offsetBy(dx: -1, dy: 0)
+    let one = availableBox(for: middle, obstacles: [farther, after], window: window) { _ in true }
+    #expect(one == CGRect(x: 900, y: 100, width: 250, height: 20))
+}
+
+@Test private func centeredLineBlockedOnTheLeftGrowsRight() {
+    let p = para(CGRect(x: 900, y: 100, width: 200, height: 20), centered: true)
+    let left = CGRect(x: 746, y: 100, width: 100, height: 20)
+    let right = CGRect(x: 1404, y: 100, width: 100, height: 20)
+    let box = availableBox(for: p, obstacles: [left, right], window: window) { _ in true }
+    #expect(box == CGRect(x: 900, y: 100, width: 500, height: 20))
+}
+
+// No other line shares the label's left edge, so it is taken for a centered one.
+@Test private func labelGrowsRightToTheCardEdge() {
+    let p = para(CGRect(x: 420, y: 230, width: 80, height: 10), centered: true)
+    let box = availableBox(for: p, obstacles: [], window: window) { point in
+        point.x > 404 && point.x < 550
+    }
+    #expect(box.minX == 420)
+    #expect(box.maxX <= 546)
+    #expect(box.maxX >= 544)
 }
 
 @Test private func windowEdgeNeedsNoClearance() {
@@ -121,6 +186,24 @@ private let order = [
     #expect(box == CGRect(x: 1700, y: 100, width: 300, height: 20))
 }
 
+@Test private func onlyPointsInsideTheWindowAreChecked() {
+    let p = para(CGRect(x: 100, y: -3, width: 200, height: 20))
+    let box = availableBox(for: p, obstacles: [], window: window) { point in
+        window.contains(point)
+    }
+    #expect(box == CGRect(x: 100, y: -3, width: 1900, height: 20))
+}
+
+@Test private func edgeIsCheckedEveryTwoPoints() {
+    let p = para(CGRect(x: 100, y: 100, width: 200, height: 19))
+    var sampled: Set<CGFloat> = []
+    _ = availableBox(for: p, obstacles: [], window: window) { point in
+        sampled.insert(point.y)
+        return true
+    }
+    #expect(sampled.sorted() == [100, 102, 104, 106, 108, 110, 112, 114, 116, 118, 119])
+}
+
 @Test private func noRoomKeepsTheOriginalBox() {
     let p = para(CGRect(x: 100, y: 100, width: 200, height: 20))
     let touching = CGRect(x: 298, y: 100, width: 100, height: 20)
@@ -129,7 +212,7 @@ private let order = [
 }
 
 @Test private func buttonTextStaysInsideButton() {
-    let p = para(CGRect(x: 950, y: 600, width: 100, height: 20), centered: true)
+    let p = para(CGRect(x: 950, y: 600, width: 100, height: 20))
     var sampled: [CGPoint] = []
     let box = availableBox(for: p, obstacles: [], window: window) { point in
         sampled.append(point)
@@ -168,6 +251,27 @@ private func pixels(_ parts: (RGB, Int)...) -> [RGB] {
     let found = colors(in: pixels((card, 900), (ink, 99), (stray, 1)))
     #expect(found.background == card)
     #expect(found.ink == ink)
+}
+
+private func gray(_ value: Int) -> RGB {
+    RGB(r: UInt8(value), g: UInt8(value), b: UInt8(value))
+}
+
+// Smoothing spreads the ink over many shades, none of which reaches 1%.
+@Test private func readsSmoothedInk() {
+    var smoothed = pixels((white, 8500), (gray(252), 300))
+    for shade in 0..<240 { smoothed += pixels((gray(shade), shade == 6 ? 9 : 5)) }
+    let found = colors(in: smoothed)
+    #expect(found.background == white)
+    #expect(found.ink == gray(6))
+}
+
+@Test private func colorNearTheBackgroundIsNotInk() {
+    // 47 and 48 from white.
+    let near = RGB(r: 208, g: 255, b: 255)
+    let far = RGB(r: 207, g: 255, b: 255)
+    #expect(colors(in: pixels((white, 900), (near, 100))).ink == black)
+    #expect(colors(in: pixels((white, 900), (far, 100))).ink == far)
 }
 
 @Test private func inkFallsBackToContrast() {

@@ -54,13 +54,16 @@ private let step: CGFloat = 2
 /// Between probe lines. Borders can be only half a point thick.
 private let probeStep: CGFloat = 0.5
 private let clearance: CGFloat = 4
+/// How far the text's own ink can reach outside its box, because the reader's boxes vary a little.
+private let maxOverhang: CGFloat = 3
 
 private enum Side {
     case left, right, bottom
 }
 
-/// The paragraph's box, grown into empty space. A paragraph grows down and a single line grows
-/// sideways, both ways if it is centered. `obstacles` are the boxes of the other texts.
+/// The paragraph's box, grown into empty space. A paragraph grows down. A single line grows
+/// sideways: both ways when the space on its two sides is about the same, otherwise to the right.
+/// `obstacles` are the boxes of the other texts.
 public func availableBox(
     for p: Paragraph,
     obstacles: [CGRect],
@@ -75,12 +78,17 @@ public func availableBox(
     var box = p.box
     if p.lineCount > 1 {
         box.size.height += room(.bottom)
-    } else if p.isCentered {
-        let both = min(room(.left), room(.right))
-        box.origin.x -= both
-        box.size.width += 2 * both
     } else {
-        box.size.width += room(.right)
+        // `isCentered` is only a guess for a single line. The space around it says more.
+        let left = room(.left)
+        let right = room(.right)
+        if abs(left - right) <= p.lineHeight {
+            let both = min(left, right)
+            box.origin.x -= both
+            box.size.width += 2 * both
+        } else {
+            box.size.width += right
+        }
     }
     return box
 }
@@ -99,7 +107,34 @@ private func growth(
     case .bottom: window.maxY - box.maxY
     }
 
-    var room = limit
+    var room = min(limit, roomBeforeObstacles(obstacles, from: box, toward: side))
+
+    func isClear(at distance: CGFloat) -> Bool {
+        probeLine(of: box, toward: side, at: distance)
+            .filter(window.contains)
+            .allSatisfy(isBackground)
+    }
+
+    let overhang = stride(from: probeStep, through: maxOverhang, by: probeStep)
+    guard let firstClear = overhang.first(where: { $0 < limit && isClear(at: $0) }) else { return 0 }
+
+    // Probe far enough past the room to keep the clearance, but never outside the window.
+    var distance = firstClear + probeStep
+    while distance < limit && distance < room + clearance + probeStep {
+        if !isClear(at: distance) {
+            // The clearance starts at the last clear line. The box still grows in whole steps.
+            let clear = distance - probeStep - clearance
+            room = min(room, (clear / step).rounded(.down) * step)
+            break
+        }
+        distance += probeStep
+    }
+    return max(0, room)
+}
+
+/// How far the edge can move out before it comes within the clearance of another text.
+private func roomBeforeObstacles(_ obstacles: [CGRect], from box: CGRect, toward side: Side) -> CGFloat {
+    var room = CGFloat.infinity
     for other in obstacles {
         let sharesBand = side == .bottom
             ? other.minX < box.maxX && other.maxX > box.minX
@@ -114,19 +149,7 @@ private func growth(
             room = min(room, near - clearance)
         }
     }
-
-    // Probe far enough past the room to keep the clearance, but never outside the window.
-    var distance = probeStep
-    while distance < limit && distance < room + clearance + probeStep {
-        if !probeLine(of: box, toward: side, at: distance).allSatisfy(isBackground) {
-            // The clearance starts at the last clear line. The box still grows in whole steps.
-            let clear = distance - probeStep - clearance
-            room = min(room, (clear / step).rounded(.down) * step)
-            break
-        }
-        distance += probeStep
-    }
-    return max(0, room)
+    return room
 }
 
 /// Points every 2 points along an edge of the box moved out by `distance`, including both ends.
@@ -142,21 +165,22 @@ private func probeLine(of box: CGRect, toward side: Side, at distance: CGFloat) 
     }
 }
 
+/// Straight-line RGB distance from the background. A color nearer than this is not ink.
+private let minimumInkDistance = 48
+
 /// The background and text colors of a piece of the screen. The background is the most common
-/// color. The ink is the color farthest from it that covers at least 1% of the pixels.
+/// color. The ink is the color farthest from it that, with similar shades, covers at least 1% of
+/// the pixels. Smoothing spreads the ink over so many shades that none reaches 1% by itself.
 public func colors(in pixels: [RGB]) -> (background: RGB, ink: RGB) {
     let white = RGB(r: 255, g: 255, b: 255)
     let black = RGB(r: 0, g: 0, b: 0)
     let counts = pixels.reduce(into: [RGB: Int]()) { $0[$1, default: 0] += 1 }
-    // Ties are broken by the color itself, so that the same pixels always give the same answer.
-    guard let background = counts.max(by: {
-        ($0.value, packed($0.key)) < ($1.value, packed($1.key))
-    })?.key else {
-        return (white, black)
-    }
-    let ink = counts
-        .filter { $0.key != background && $0.value * 100 >= pixels.count }
-        .keys
+    guard let background = commonest(in: counts) else { return (white, black) }
+
+    let ink = Dictionary(grouping: counts, by: { shadeGroup($0.key) }).values
+        .filter { group in group.reduce(0) { $0 + $1.value } * 100 >= pixels.count }
+        .compactMap { commonest(in: $0) }
+        .filter { squaredDistance($0, background) >= minimumInkDistance * minimumInkDistance }
         .max {
             (squaredDistance($0, background), packed($0))
                 < (squaredDistance($1, background), packed($1))
@@ -164,6 +188,16 @@ public func colors(in pixels: [RGB]) -> (background: RGB, ink: RGB) {
     return (background, ink ?? (luminance(background) >= 128 ? black : white))
 }
 
+private func commonest(in counts: some Sequence<(key: RGB, value: Int)>) -> RGB? {
+    counts.max { ($0.value, packed($0.key)) < ($1.value, packed($1.key)) }?.key
+}
+
+/// Similar shades share a group: each channel is cut into 8 ranges.
+private func shadeGroup(_ color: RGB) -> RGB {
+    RGB(r: color.r >> 5, g: color.g >> 5, b: color.b >> 5)
+}
+
+/// Breaks ties between colors, so that the same pixels always give the same answer.
 private func packed(_ color: RGB) -> Int {
     Int(color.r) << 16 | Int(color.g) << 8 | Int(color.b)
 }
