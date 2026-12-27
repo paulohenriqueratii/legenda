@@ -22,6 +22,9 @@ public struct ChangeDetector: Sendable {
     /// Tiles that have changed and not yet settled.
     public private(set) var moving: Set<Int> = []
 
+    /// Tiles that have changed since they were last read. What was read there may be out of date.
+    public private(set) var unread: Set<Int> = []
+
     public init(tileCount: Int, settle: TimeInterval = 0.25) {
         self.tileCount = tileCount
         self.settle = settle
@@ -38,9 +41,10 @@ public struct ChangeDetector: Sendable {
         for tile in changed {
             changedAt[tile] = time
             moving.insert(tile)
+            unread.insert(tile)
         }
-        // A change of 30% or more is a new screen, where nothing is known to be textless.
-        if changed.count * 10 >= tileCount * 3 {
+        // A change of 15% or more is a new screen, where nothing is known to be textless.
+        if changed.count * 100 >= tileCount * 15 {
             textlessReads = Array(repeating: 0, count: tileCount)
         }
         return tick(at: time)
@@ -56,8 +60,12 @@ public struct ChangeDetector: Sendable {
         return settled
     }
 
-    /// Records what reading the settled tiles found.
-    public mutating func noteRead(settled: Set<Int>, tilesWithText: Set<Int>) {
+    /// Records what reading the settled tiles found. `frameTime` is the time of the frame that was
+    /// read. A tile that has changed since then stays unread, even if it has settled again.
+    public mutating func noteRead(settled: Set<Int>, tilesWithText: Set<Int>, frameTime: TimeInterval) {
+        for tile in settled.subtracting(moving) where changedAt[tile] <= frameTime {
+            unread.remove(tile)
+        }
         for tile in settled.subtracting(tilesWithText) {
             textlessReads[tile] += 1
         }
