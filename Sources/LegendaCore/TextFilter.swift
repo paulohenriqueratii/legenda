@@ -19,7 +19,26 @@ private func words(in text: String) -> [String] {
 
 private func looksLikeCode(_ text: String) -> Bool {
     let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    return startsBlock(line) || (hasCall(line) && isStatement(line))
+    return startsBlock(line) || isAssignment(line) || (hasCall(line) && isStatement(line))
+}
+
+/// A line that starts by assigning, such as `y = np.array(data)`, and does not go on as a sentence.
+private func isAssignment(_ line: String) -> Bool {
+    let leftSide = #/(?:\p{Ll}[\p{L}\d_.]*|\p{L})(?:\([^()]*\)|\[[^\[\]]*\])?\s*[-+*\/]?=(?!=)/#
+    guard let match = line.prefixMatch(of: leftSide) else { return false }
+    return !hasAdjacentWords(outsideParentheses(String(line[match.range.upperBound...])))
+}
+
+/// Two words with only a space between them, as in "is a".
+private func hasAdjacentWords(_ text: String) -> Bool {
+    func isWord(_ token: Substring) -> Bool {
+        !token.isEmpty && token.allSatisfy { $0.isLetter || $0 == "'" || $0 == "’" }
+    }
+    let tokens = text.split { $0.isWhitespace }
+    return zip(tokens, tokens.dropFirst()).contains { first, second in
+        // Punctuation after the second word does not come between the two.
+        isWord(first) && isWord(second.prefix { !".,;:!?".contains($0) })
+    }
 }
 
 /// A line that opens a block, such as `for i in range(10):`.
@@ -39,14 +58,13 @@ private func startsBlock(_ line: String) -> Bool {
 
 /// Whether a line with a call is code rather than a sentence that mentions one.
 private func isStatement(_ line: String) -> Bool {
-    isSingleCall(line)
-        || line.hasPrefix("return ") || line.hasPrefix("import ")
-        || (hasMathOperator(line) && words(in: outsideParentheses(line)).count < 3)
+    isSingleCall(line) || line.hasPrefix("return ") || line.hasPrefix("import ")
 }
 
 /// The whole line is one call, such as `items.append(x)`.
 private func isSingleCall(_ line: String) -> Bool {
     guard let open = line.firstIndex(of: "("),
+          line[..<open].contains(where: \.isLetter),
           line[..<open].allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "." })
     else { return false }
     var depth = 0
@@ -75,7 +93,8 @@ private func outsideParentheses(_ text: String) -> String {
     for character in text {
         if character == "(" {
             depth += 1
-            outside += " "
+            // The mark keeps "P(A)P(B)" from reading as two words.
+            outside.append(character)
         } else if character == ")" {
             depth = max(0, depth - 1)
         } else if depth == 0 {

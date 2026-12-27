@@ -35,3 +35,10 @@ private func translatesProseThatResemblesCode(_ s: String) { #expect(shouldTrans
 
 @Test(arguments: ["return f(x)", "for word in sentence:", "if x > 3:", "while True:", "class Model:"])
 private func leavesStatementsAlone(_ s: String) { #expect(!shouldTranslate(s)) }
+
+@Test(arguments: ["result = model.predict(x)", "x_train = load_data(path)", "y = np.array(data)",
+                  "total = total + price", "f(x) = sin(x)", "P(A and B) = P(A)P(B)"])
+private func leavesAssignmentsAlone(_ s: String) { #expect(!shouldTranslate(s)) }
+
+@Test(arguments: ["Solve f(x) = 0", "x = 3 is a solution", "(see f(x))", "(Hint: call print(x) first)"])
+private func translatesProseAroundMath(_ s: String) { #expect(shouldTranslate(s)) }
